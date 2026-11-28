@@ -1236,6 +1236,30 @@ details.progress-extra:not([open]) > .progress-extra-body{display:none}
   .checkin-card{padding:12px}
 }
 
+
+/* History and progress refinements */
+.history-date-input{width:148px;min-width:132px;padding:8px 9px;font-weight:750;color:var(--ink);background:var(--card-2)}
+.period-insights{margin-top:14px;padding:16px;border:1px solid var(--line-soft);border-radius:var(--r-lg);background:var(--card)}
+.period-insights-head h3{font-size:17px}
+.period-insights-head p{font-size:12px;color:var(--ink-soft);margin-top:3px}
+.period-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.period-card{padding:12px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--card-2);min-width:0}
+.period-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
+.period-card-head b{font-size:14px;color:var(--pine-800)}
+.period-card-head span{font-size:10px;color:var(--ink-faint);text-align:right}
+.period-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 8px}
+.period-card-grid div{min-width:0}
+.period-card-grid small{display:block;color:var(--ink-soft);font-size:10px;line-height:1.35}
+.period-card-grid strong{display:block;margin-top:2px;color:var(--ink);font-size:17px;font-variant-numeric:tabular-nums}
+.rhythm-chart{margin-top:12px;overflow:hidden}
+.rhythm-chart svg{display:block;width:100%;height:auto;max-height:250px}
+.rhythm-legend{margin-top:8px}
+@media(max-width:640px){
+  .period-cards{grid-template-columns:1fr}
+  .period-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .history-date-input{width:132px;min-width:118px;font-size:12px}
+  .datenav{gap:5px}
+}
 </style>
 </head>
 <body>
@@ -1310,7 +1334,20 @@ const dNice=s=>{const d=parseD(s);return d.getDate()+" "+MONTHS[d.getMonth()]};
 const dFull=s=>{const d=parseD(s);return WD[d.getDay()]+", "+d.getDate()+" "+MONTHS_F[d.getMonth()]};
 function mulberry(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const pick=(arr,r)=>arr[Math.floor((r?r():Math.random())*arr.length)];
-function download(name,content,type){const b=new Blob([content],{type});const u=URL.createObjectURL(b);const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000)}
+function download(name,content,type){
+  let url=null,a=null,attached=false;
+  try{
+    const blob=new Blob([content],{type});url=URL.createObjectURL(blob);
+    a=document.createElement("a");a.href=url;a.download=name;a.style.display="none";
+    document.body.appendChild(a);attached=true;a.click();
+    return true;
+  }catch(e){return false}
+  finally{
+    if(attached&&a?.parentNode)a.parentNode.removeChild(a);
+    if(url)setTimeout(()=>{try{URL.revokeObjectURL(url)}catch(e){}},3000);
+  }
+}
+
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{const ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");ta.remove();return true}catch{ta.remove();return false}}}
 
 /* ================= data ================= */
@@ -1607,7 +1644,20 @@ function dayTotals(d){
 }
 function fiberDataNote(t){return t&&t.fibUnknown?`<p class="xs mut" style="margin-top:5px">Клетчатка указана не для всех записей: для ${t.fibUnknown} из ${t.items} продуктов данных в источнике нет. Показан частичный итог.</p>`:""}
 function mealKcal(d,m){return roundKcal(dayEntries(d).filter(e=>e.meal===m).reduce((s,e)=>s+entryCalcRaw(e).kcal,0))}
-function streakCalc(){let n=0,d=todayStr();if(!dayEntries(d).length)d=addDays(d,-1);while(dayEntries(d).length){n++;d=addDays(d,-1);if(n>400)break}return n}
+function habitDayComplete(d){
+  const defs=state?.habits?.defs||[];
+  if(!defs.length)return false;
+  const done=new Set(state.habits?.log?.[d]||[]);
+  return defs.every(h=>h&&done.has(h.id));
+}
+function streakCalc(){
+  let d=todayStr();
+  if(!habitDayComplete(d))d=addDays(d,-1);
+  let n=0;
+  while(n<400&&habitDayComplete(d)){n++;d=addDays(d,-1)}
+  return n;
+}
+
 function safePhotoDataUrl(value){
   // Photos created by this app are downscaled JPEG data URLs. Never render a
   // network URL, SVG, HTML, or arbitrary data scheme from an imported backup.
@@ -2127,13 +2177,76 @@ function weeklyCompassHTML(){
   const tracked=days.filter(d=>dayEntries(d).length).length;
   const waterDays=days.filter(d=>(state.water[d]||0)>=tg.water).length;
   const moveDays=days.filter(d=>(state.steps[d]||0)>=Math.min(5000,(state.profile.stepGoal||8000)*.65)).length;
-  const habitDays=days.filter(d=>(state.habits.log[d]||[]).length>=Math.max(1,Math.ceil(state.habits.defs.length*.5))).length;
+  const habitDays=days.filter(habitDayComplete).length;
   const checkins=days.filter(d=>state.checkins[d]&&state.checkins[d].mood).length;
-  const vals=[{n:"Дневник",v:tracked,e:"🍽",d:"дней с записями"},{n:"Вода",v:waterDays,e:"💧",d:"дней с целью воды"},{n:"Движение",v:moveDays,e:"👟",d:"дней с активностью"},{n:"Привычки",v:habitDays,e:"✅",d:"дней с половиной привычек"}];
+  const vals=[{n:"Дневник",v:tracked,e:"🍽",d:"дней с записями"},{n:"Вода",v:waterDays,e:"💧",d:"дней с целью воды"},{n:"Движение",v:moveDays,e:"🚶",d:"дней с активностью"},{n:"Привычки",v:habitDays,e:"✅",d:"дней со всеми привычками"}];
   const best=[...vals].sort((a,b)=>b.v-a.v)[0];
   const note=tracked+waterDays+moveDays+habitDays===0?"Начни с одной отметки сегодня. Через неделю здесь появится твоя первая картина ритма.":`Самая заметная опора этой недели — «${best.n.toLowerCase()}»: ${best.v} из 7 дней. Это наблюдение, не соревнование.`;
   return `<section class="week-compass reveal"><div class="week-compass-head"><div><div class="navigator-kicker">ТВОЯ НЕДЕЛЯ</div><h3>Семь дней в одном взгляде</h3><p>Собираем регулярность, а не идеальные цифры.</p></div><div class="week-stamp">7<br><small>дней</small></div></div><div class="week-compass-grid">${vals.map(x=>`<div class="week-metric"><span>${x.e} ${x.n}</span><b>${x.v}<small>/7</small></b><div>${x.d}</div><i><em style="width:${x.v/7*100}%"></em></i></div>`).join("")}</div><div class="week-compass-note">✨ ${note} ${checkins?`Есть отметки самочувствия за ${checkins} ${checkins===1?"день":"дней"}.`:""}</div></section>`;
 }
+function periodMetrics(span){
+  const daysCount=clamp(Math.round(Number(span)||7),1,366),end=todayStr(),start=addDays(end,-daysCount+1);
+  const days=Array.from({length:daysCount},(_,i)=>addDays(start,i));
+  const defs=state.habits?.defs||[],habitLog=state.habits?.log||{};
+  const has=(obj,key)=>Object.prototype.hasOwnProperty.call(obj||{},key);
+  const habitTracked=days.filter(d=>has(habitLog,d));
+  const habitChecks=habitTracked.reduce((sum,d)=>sum+defs.filter(h=>h&&(habitLog[d]||[]).includes(h.id)).length,0);
+  const habitPct=defs.length&&habitTracked.length?Math.round(habitChecks/(habitTracked.length*defs.length)*100):null;
+  const completeHabitDays=days.filter(habitDayComplete).length;
+  const tg=targets(),waterTracked=days.filter(d=>has(state.water,d)),waterDays=waterTracked.filter(d=>Number(state.water[d]||0)>=Number(tg.water||0)).length;
+  const stepGoal=Number(state.profile.stepGoal)||0,stepsTracked=days.filter(d=>has(state.steps,d)),stepsDays=stepGoal?stepsTracked.filter(d=>Number(state.steps[d]||0)>=stepGoal).length:0;
+  const diaryDays=days.filter(d=>dayEntries(d).length);
+  const avgKcal=diaryDays.length?Math.round(diaryDays.reduce((sum,d)=>sum+dayTotals(d).kcal,0)/diaryDays.length):null;
+  const weights=(state.weights||[]).filter(w=>w&&validStateDate(w.d)&&w.d>=start&&w.d<=end&&Number.isFinite(Number(w.kg))).sort((a,b)=>a.d.localeCompare(b.d));
+  const weightDelta=weights.length>=2?Number(weights[weights.length-1].kg)-Number(weights[0].kg):null;
+  return {days:daysCount,start,end,diaryDays:diaryDays.length,completeHabitDays,habitPct,waterTracked:waterTracked.length,waterDays,stepsTracked:stepsTracked.length,stepsDays,avgKcal,weightDelta};
+}
+function periodStatsHTML(){
+  const cards=[["Неделя",periodMetrics(7)],["Месяц",periodMetrics(30)]];
+  const card=(label,s)=>`<div class="period-card"><div class="period-card-head"><b>${label}</b><span>${dNice(s.start)} — ${dNice(s.end)}</span></div><div class="period-card-grid">
+    <div><small>Дни с дневником</small><strong>${s.diaryDays}/${s.days}</strong></div>
+    <div><small>Полные дни привычек</small><strong>${s.completeHabitDays}</strong></div>
+    <div><small>Привычки отмечены</small><strong>${s.habitPct===null?"—":s.habitPct+"%"}</strong></div>
+    <div><small>Вода · цель / отметки</small><strong>${s.waterTracked?`${s.waterDays}/${s.waterTracked}`:"—"}</strong></div>
+    <div><small>Шаги · цель / отметки</small><strong>${s.stepsTracked?`${s.stepsDays}/${s.stepsTracked}`:"—"}</strong></div>
+    <div><small>Средние ккал в записанные дни</small><strong>${s.avgKcal===null?"—":fmt(s.avgKcal)}</strong></div>
+    <div><small>Изменение веса</small><strong>${s.weightDelta===null?"—":(s.weightDelta>0?"+":"")+fmt1(s.weightDelta)+" кг"}</strong></div>
+  </div></div>`;
+  return `<section class="period-insights reveal"><div class="period-insights-head"><div><h3>Неделя и месяц</h3><p>Сравнение по фактическим отметкам. Пустые дни не считаются выполненными.</p></div></div><div class="period-cards">${cards.map(([label,s])=>card(label,s)).join("")}</div></section>`;
+}
+function activityChartSVG(){
+  const count=30,T=todayStr(),defs=state.habits?.defs||[],habitLog=state.habits?.log||{},tg=targets();
+  const stepGoal=Number(state.profile.stepGoal)||0,waterGoal=Number(tg.water)||0;
+  const has=(obj,key)=>Object.prototype.hasOwnProperty.call(obj||{},key);
+  const data=Array.from({length:count},(_,i)=>{
+    const d=addDays(T,-count+1+i),logged=habitLog[d]||[];
+    return {d,
+      habits:defs.length&&has(habitLog,d)?defs.filter(h=>h&&logged.includes(h.id)).length/defs.length*100:null,
+      water:waterGoal>0&&has(state.water,d)?clamp(Number(state.water[d]||0)/waterGoal,0,1)*100:null,
+      steps:stepGoal>0&&has(state.steps,d)?clamp(Number(state.steps[d]||0)/stepGoal,0,1)*100:null
+    };
+  });
+  const W=640,H=230,pl=42,pr=14,pt=14,pb=30;
+  const X=i=>pl+i/(count-1)*(W-pl-pr),Y=v=>pt+(100-v)/100*(H-pt-pb);
+  let grid="";
+  [0,50,100].forEach(v=>{const y=Y(v);grid+=`<line x1="${pl}" y1="${y}" x2="${W-pr}" y2="${y}" stroke="var(--line-soft)" stroke-width="1"/><text x="${pl-8}" y="${y+4}" font-size="10" fill="var(--ink-faint)" text-anchor="end">${v}%</text>`});
+  const series=[{key:"habits",label:"Привычки",color:"var(--pine-600)"},{key:"water",label:"Вода",color:"var(--water-500)"},{key:"steps",label:"Шаги",color:"var(--amber-500)"}];
+  let paths="",dots="";
+  for(const item of series){
+    let path="",active=false;
+    data.forEach((p,i)=>{
+      const value=p[item.key];
+      if(value===null){active=false;return}
+      const command=`${X(i).toFixed(1)} ${Y(value).toFixed(1)}`;
+      path+=(active?" L ":" M ")+command;active=true;
+      dots+=`<circle cx="${X(i).toFixed(1)}" cy="${Y(value).toFixed(1)}" r="2.3" fill="${item.color}"><title>${dNice(p.d)} · ${item.label.toLowerCase()}: ${Math.round(value)}%</title></circle>`;
+    });
+    if(path)paths+=`<path d="${path}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  const labels=[0,7,14,21,29].map(i=>`<text x="${X(i)}" y="${H-8}" font-size="10" fill="var(--ink-faint)" text-anchor="middle">${dNice(data[i].d)}</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График выполнения привычек, воды и шагов за последние 30 дней">${grid}${labels}${paths}${dots}</svg>`;
+}
+
 function achievementData(){
   const totalLogged=Object.values(state.diary).filter(a=>Array.isArray(a)&&a.length).length;
   const waterDays=Object.keys(state.water).filter(d=>(state.water[d]||0)>=targets().water).length;
@@ -2165,7 +2278,7 @@ function pageToday(){
   const h=new Date().getHours();const greet=h<5?"Доброй ночи":h<12?"Доброе утро":h<18?"Добрый день":"Добрый вечер";
   const dayN=diffDays(p.createdAt,T)+1;
   const wl=state.water[T]||0,wpct=clamp(wl/tg.water,0,1);
-  const hlog=state.habits.log[T]||[],hdone=hlog.length,hn=state.habits.defs.length;
+  const hlog=state.habits.log[T]||[],hdone=state.habits.defs.filter(h=>hlog.includes(h.id)).length,hn=state.habits.defs.length;
   const tip=TIPS[(Math.floor(parseD(T).getTime()/864e5)+ui.tipOff)%TIPS.length];
   const rem=tg.kcal-tot.kcal;
   const emptyMeals=MEAL_KEYS.filter(k=>mealKcal(T,k)===0);
@@ -2312,14 +2425,26 @@ function entryHTML(e,d){
     <span class="ek">${fmt(c.kcal)} <small>ккал</small></span>
   </div>`;
 }
+function historyStartDate(){
+  const dates=[
+    ...Object.keys(state.diary||{}).filter(d=>Array.isArray(state.diary[d])&&state.diary[d].length),
+    ...Object.keys(state.water||{}).filter(d=>Number(state.water[d])>0),
+    ...Object.keys(state.steps||{}).filter(d=>Number(state.steps[d])>0),
+    ...Object.keys(state.habits?.log||{}).filter(d=>Array.isArray(state.habits.log[d])&&state.habits.log[d].length),
+    ...Object.keys(state.checkins||{}).filter(d=>state.checkins[d]&&typeof state.checkins[d]==="object"),
+    ...(state.weights||[]).map(w=>w&&w.d)
+  ].filter(validStateDate).sort();
+  if(dates.length)return dates[0];
+  return validStateDate(state.profile?.createdAt)?state.profile.createdAt:todayStr();
+}
 function pageNutrition(){
   const d=ui.diaryDate,T=todayStr(),tg=targets(),tot=dayTotals(d);const rem=tg.kcal-tot.kcal;
-  const minD=addDays(T,-90);
+  const minD=historyStartDate();
   const filters=[["all","Все"],["breakfast","🌅 Завтрак"],["lunch","☀️ Обед"],["dinner","🌙 Ужин"],["snack","🍏 Перекус"],["my","💙 Мои"],["ai","План"]];
-  return`
+  return `
   <div class="pagehead"><h1>Питание</h1><span class="sub">дневник еды и история записей</span></div>
   <div class="nutr-top">
-    <div class="datenav"><button data-action="date-prev" ${d<=minD?"disabled":""} aria-label="Предыдущий день">‹</button><span class="dlabel">${d===T?"Сегодня":d===addDays(T,-1)?"Вчера":dNice(d)} · ${dNice(d)}</span><button data-action="date-next" ${d>=T?"disabled":""} aria-label="Следующий день">›</button></div>
+    <div class="datenav"><button data-action="date-first" ${d<=minD?"disabled":""} aria-label="Перейти к первой записи" title="Первая запись">«</button><button data-action="date-prev" ${d<=minD?"disabled":""} aria-label="Предыдущий день">‹</button><span class="dlabel">${d===T?"Сегодня":d===addDays(T,-1)?"Вчера":dNice(d)}</span><input class="inp history-date-input" type="date" aria-label="Выбрать дату дневника" value="${esc(d)}" min="${esc(minD)}" max="${T}" data-change="date-jump"><button data-action="date-next" ${d>=T?"disabled":""} aria-label="Следующий день">›</button></div>
     ${d!==T?'<button class="chip" data-action="date-today">К сегодня</button>':""}
     <span class="sp"></span>
     <span class="kchip ${rem<0?"overc":""}"><span class="kc">${fmt(tot.kcal)}</span> / ${fmt(tg.kcal)} ккал ${rem<0?"· +"+fmt(-rem):"· ост. "+fmt(rem)}</span>
@@ -2361,6 +2486,7 @@ function pageNutrition(){
     </div>
   </div>`;
 }
+
 function renderDiaryPartial(){$("#diaryList").innerHTML=diaryListHTML(ui.diaryDate);bindDrag();renderBulk()}
 function bindNutrition(){bindDrag();renderBulk()}
 function bindDrag(){
@@ -2384,9 +2510,10 @@ function renderBulk(){
 
 /* ---------- progress ---------- */
 function weightSeries(range){
-  const T=todayStr();const min=range==="all"?"0000":addDays(T,-parseInt(range));
-  return state.weights.filter(w=>w.d>=min).sort((a,b)=>a.d<b.d?-1:1);
+  const T=todayStr(),days=Math.max(1,parseInt(range,10)||30),min=range==="all"?"0000":addDays(T,-days+1);
+  return state.weights.filter(w=>validStateDate(w.d)&&w.d>=min&&w.d<=T).sort((a,b)=>a.d.localeCompare(b.d));
 }
+
 function movAvg(series){return series.map((w,i)=>{const from=addDays(w.d,-6);const win=series.filter(x=>x.d>=from&&x.d<=w.d);return{d:w.d,kg:win.reduce((s,x)=>s+x.kg,0)/win.length}})}
 function chartSVG(series){
   const W=640,H=280,pl=46,pr=14,pt=16,pb=30;
@@ -2422,31 +2549,38 @@ function chartSVG(series){
   </svg><div class="ctip" id="ctip"></div>`;
 }
 function pageProgress(){
-  const p=state.profile,cur=latestWeight(),series=weightSeries(state.prefs.chartRange);
-  const all=[...state.weights].sort((a,b)=>a.d<b.d?-1:1);
-  const weekAgo=addDays(todayStr(),-7);
+  const p=state.profile,series=weightSeries(state.prefs.chartRange);
+  const all=[...state.weights].filter(w=>validStateDate(w.d)&&w.d<=todayStr()&&Number.isFinite(Number(w.kg))).sort((a,b)=>a.d.localeCompare(b.d));
+  const cur=all.length?Number(all[all.length-1].kg):p.startWeight;
+  const weekAgo=addDays(todayStr(),-7),weekStart=addDays(todayStr(),-6);
   const past=[...all].reverse().find(w=>w.d<=weekAgo);
-  const wAvgArr=all.filter(w=>w.d>=weekAgo);
-  const wAvg=wAvgArr.length?wAvgArr.reduce((s,w)=>s+w.kg,0)/wAvgArr.length:cur;
-  const wDelta=past?cur-past.kg:0;
-  const st=state.steps[todayStr()]||0;
-  const photos=state.photos;
-  return`
+  const wAvgArr=all.filter(w=>w.d>=weekStart&&w.d<=todayStr());
+  const wAvg=wAvgArr.length?wAvgArr.reduce((s,w)=>s+w.kg,0)/wAvgArr.length:null;
+  const wDelta=past?cur-past.kg:null;
+  const st=state.steps[todayStr()]||0,photos=state.photos;
+  return `
   <div class="pagehead"><h1>Прогресс</h1><span class="sub">тропа важнее одной цифры</span><span class="sp"></span><button class="btn btn-g btn-sm" data-action="share">📤 Поделиться</button></div>
   <div class="statgrid reveal">
     <div class="stat hero-stat"><div class="sl">Сброшено</div><div class="sv">${fmt1(Math.max(0,p.startWeight-cur))} <small>кг</small></div></div>
     <div class="stat"><div class="sl">Сейчас</div><div class="sv">${fmt1(cur)} <small>кг</small></div></div>
-    <div class="stat"><div class="sl">Среднее за неделю</div><div class="sv">${fmt1(wAvg)} <small>кг</small></div></div>
-    <div class="stat"><div class="sl">Изменение за неделю</div><div class="sv ${wDelta<=0?"good":"bad"}">${wDelta>0?"+":""}${fmt1(wDelta)} <small>кг</small></div></div>
+    <div class="stat"><div class="sl">Среднее за неделю</div><div class="sv">${wAvg===null?"—":fmt1(wAvg)} <small>${wAvg===null?"":"кг"}</small></div></div>
+    <div class="stat"><div class="sl">Изменение за неделю</div><div class="sv ${wDelta===null?"":wDelta<=0?"good":"bad"}">${wDelta===null?"—":(wDelta>0?"+":"")+fmt1(wDelta)+` <small>кг</small>`}</div></div>
     <div class="stat"><div class="sl">До цели</div><div class="sv">${fmt1(Math.max(0,cur-p.goalWeight))} <small>кг</small></div></div>
   </div>
   ${weeklyCompassHTML()}
+  ${periodStatsHTML()}
   <div class="card reveal" style="margin-top:14px">
     <h3>📉 Динамика веса <span class="r"></span></h3>
     <div class="row wrap" style="margin-top:10px"><div class="seg">${[["7","7д"],["30","30д"],["90","90д"],["all","Всё"]].map(([k,l])=>`<button class="${state.prefs.chartRange===k?"on":""}" data-action="range" data-r="${k}">${l}</button>`).join("")}</div><span class="sp"></span><button class="btn btn-p btn-sm" data-action="weight-open">⚖️ Записать вес</button></div>
     <div class="chartwrap">${chartSVG(series)}</div>
     <div class="legend"><span><i style="background:var(--pine-600)"></i>Вес</span><span><i style="background:var(--amber-500)"></i>Среднее за 7 дней</span><span><i style="background:var(--water-500)"></i>Цель</span></div>
     <p class="sm mut" style="margin-top:8px">💡 Взвешивайся утром, натощак, после туалета. Ориентируйся на жёлтую линию — она честнее дневных скачков.</p>
+  </div>
+  <div class="card reveal" style="margin-top:14px">
+    <h3>📊 Ритм за 30 дней</h3>
+    <p class="sm mut" style="margin-top:4px">Доля выполненных привычек, цель по воде и цель по шагам. Пробелы означают, что в этот день не было отметки.</p>
+    <div class="rhythm-chart">${activityChartSVG()}</div>
+    <div class="legend rhythm-legend"><span><i style="background:var(--pine-600)"></i>Привычки</span><span><i style="background:var(--water-500)"></i>Вода</span><span><i style="background:var(--amber-500)"></i>Шаги</span></div>
   </div>
   <div class="card reveal" style="margin-top:14px">
     <h3>👟 Шагомер ${pedActive?'<span class="pedlive" style="margin-left:auto"><i></i>считает</span>':'<span class="r">не активен</span>'}</h3>
@@ -2478,6 +2612,7 @@ function pageProgress(){
     </div>
   </details>`;
 }
+
 function bindProgress(){
   const wrap=$(".chartwrap"),svg=$("#wchart");if(!wrap||!svg)return;
   const tip=$("#ctip"),line=$("#chline");
@@ -2691,15 +2826,39 @@ function openWorldTask(prefill=""){
   openModal("＋ Новый шаг",`<p class="sm mut" style="margin-bottom:12px">Выбери действие, которое реально выполнить. Маленький шаг лучше идеального списка.</p><form data-form="life-task"><div class="field"><label class="f">Что сделать *</label><input class="inp" name="label" aria-label="Название шага плана" maxlength="100" required placeholder="Например, прогуляться 15 минут" value="${esc(prefill)}" autofocus></div><div class="formgrid"><div class="field"><label class="f">Направление</label><select class="inp" name="category" aria-label="Направление шага плана"><option>Личное</option><option>Самочувствие</option><option>Питание</option><option>Время</option><option>Обучение</option><option>Финансы</option><option>Близкие</option></select></div><div class="field"><label class="f">Минуты (необязательно)</label><input class="inp" name="minutes" aria-label="Продолжительность шага в минутах" type="number" min="0" max="1440" step="5" value="15"></div></div><div class="sheet-foot"><button class="btn btn-p" type="submit">Сохранить шаг</button></div></form>`);
 }
 /* ---------- backup and recovery ---------- */
-function backupStamp(){const v=state.meta&&state.meta.lastBackupAt;if(!v)return "Резервная копия ещё не создавалась";const d=new Date(v);return Number.isNaN(d.getTime())?"Дата копии не определена":"Последняя копия: "+d.toLocaleString("ru-RU")}
+function backupStamp(){
+  const v=state.meta&&state.meta.lastBackupAt;
+  if(!v)return "Резервная копия ещё не создавалась";
+  const d=new Date(v);return Number.isNaN(d.getTime())?"Дата копии не определена":"Последняя копия: "+d.toLocaleString("ru-RU");
+}
+function backupStatusLabel(){
+  const v=state.meta&&state.meta.lastBackupAt,t=Date.parse(v||"");
+  if(!Number.isFinite(t))return "Копия ещё не создавалась — рекомендуется скачать JSON.";
+  const age=Math.max(0,Math.floor((Date.now()-t)/864e5));
+  if(age===0)return "Копия создана сегодня.";
+  if(age<=7)return `Копия создана ${age} ${ruCountWord(age,"день","дня","дней")} назад.`;
+  return `⚠️ Копия старше недели (${age} ${ruCountWord(age,"день","дня","дней")}) — рекомендуется обновить.`;
+}
+
 function storageEstimate(){try{return new Blob([JSON.stringify(state)]).size}catch(e){return 0}}
 function backupFileName(prefix="put-backup") {const t=new Date();return `${prefix}-${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}.json`}
 function exportBackup(prefix="put-backup"){
-  state.meta=state.meta||{};state.meta.lastBackupAt=new Date().toISOString();save();
-  download(backupFileName(prefix),JSON.stringify(state,null,1),"application/json;charset=utf-8");
+  state.meta=state.meta||{};
+  const previous=state.meta.lastBackupAt||null;
+  state.meta.lastBackupAt=new Date().toISOString();
+  const content=JSON.stringify(state,null,1);
+  if(!download(backupFileName(prefix),content,"application/json;charset=utf-8")){
+    if(previous)state.meta.lastBackupAt=previous;else delete state.meta.lastBackupAt;
+    toast("⚠️","Браузер не смог начать скачивание. Разреши загрузки и повтори попытку.");
+    return false;
+  }
+  save();
   const last=$("#backupLast");if(last)last.textContent=backupStamp();
-  toast("📦","Резервная копия создана. Сохрани файл отдельно от устройства.");
+  const status=document.querySelector(".backup-status span");if(status)status.textContent=backupStatusLabel()+" Размер текущих данных: "+fmt(storageEstimate()/1024)+" КБ.";
+  toast("📦","Скачивание резервной копии начато. Сохрани файл отдельно от устройства.");
+  return true;
 }
+
 function validBackupState(x){
   if(!x||typeof x!=="object"||Array.isArray(x)||x.v!==2||!x.profile||typeof x.profile!=="object"||!x.diary||typeof x.diary!=="object"||Array.isArray(x.diary))return false;
   // A name is optional in the profile. Backups made before a user enters a name
@@ -2721,16 +2880,19 @@ function validBackupState(x){
 }
 function showImportConfirm(imported,fileName){
   const days=Object.keys(imported.diary).length,entries=Object.values(imported.diary).reduce((n,a)=>n+a.length,0);
-  openModal("📥 Восстановление данных",`<div class="backup-warning"><b>Текущие данные будут заменены.</b><p>Перед заменой приложение автоматически скачает отдельную резервную копию текущего состояния. Проверь, что браузер не блокирует загрузку файлов.</p></div><p class="sm mut" style="margin-top:12px">Файл: <b>${esc(fileName)}</b><br>Профиль: <b>${esc(imported.profile.name)}</b><br>Дней дневника: <b>${days}</b> · записей еды: <b>${entries}</b><br>Целей: <b>${Array.isArray(imported.life?.goals)?imported.life.goals.length:0}</b></p><div class="sheet-foot"><button class="btn btn-g" data-action="modal-close">Отмена</button><button class="btn btn-p" id="confirmImport">Скачать копию и восстановить</button></div>`,"md",{onOpen:root=>{root.querySelector("#confirmImport").onclick=()=>{
+  const weightCount=Array.isArray(imported.weights)?imported.weights.length:0;
+  const habitDays=imported.habits?.log&&typeof imported.habits.log==="object"?Object.values(imported.habits.log).filter(a=>Array.isArray(a)&&a.length).length:0;
+  openModal("📥 Восстановление данных",`<div class="backup-warning"><b>Текущие данные будут заменены.</b><p>Перед заменой приложение скачает отдельную копию текущего состояния. Если браузер не разрешит скачивание, восстановление будет отменено.</p></div><p class="sm mut" style="margin-top:12px">Файл: <b>${esc(fileName)}</b><br>Профиль: <b>${esc(imported.profile.name)}</b><br>Дней дневника: <b>${days}</b> · записей еды: <b>${entries}</b><br>Записей веса: <b>${weightCount}</b> · дней с привычками: <b>${habitDays}</b><br>Целей: <b>${Array.isArray(imported.life?.goals)?imported.life.goals.length:0}</b></p><div class="sheet-foot"><button class="btn btn-g" data-action="modal-close">Отмена</button><button class="btn btn-p" id="confirmImport">Скачать копию и восстановить</button></div>`,"md",{onOpen:root=>{root.querySelector("#confirmImport").onclick=()=>{
     const previous=JSON.parse(JSON.stringify(state));
-    try{exportBackup("put-before-restore")}catch(e){toast("⚠️","Не удалось создать копию. Восстановление отменено.");return}
+    if(!exportBackup("put-before-restore"))return;
+    const backupAt=state.meta?.lastBackupAt||null;
+    previous.meta=previous.meta||{};previous.meta.lastBackupAt=backupAt;
     cancelPendingChatReplies();
-    state=ensureStateShape(JSON.parse(JSON.stringify(imported)));state.meta=state.meta||{};state.meta.restoredAt=new Date().toISOString();save();closeModal();render();fx("plan");
+    state=ensureStateShape(JSON.parse(JSON.stringify(imported)));state.meta=state.meta||{};state.meta.lastBackupAt=backupAt;state.meta.restoredAt=new Date().toISOString();save();closeModal();render();fx("plan");
     toast("✅","Данные восстановлены",()=>{cancelPendingChatReplies();state=ensureStateShape(previous);save();render()});
-  }}});
+  }}}); 
 }
 
-/* ---------- profile ---------- */
 function pageProfile(){
   const p=state.profile,tg=targets(),T=todayStr();
   const dayN=diffDays(p.createdAt,T)+1;
@@ -2778,7 +2940,7 @@ function pageProfile(){
   <div class="card backup-card reveal" style="margin-top:14px">
     <div class="row wrap"><h3>🛡️ Защита данных</h3><span class="sp"></span><span class="tag tag-q">Только на устройстве</span></div>
     <p class="backup-copy">Все сведения хранятся в localStorage этого браузера. Приложение не шифрует их и не синхронизирует между устройствами. Очистка данных сайта, сброс браузера или потеря устройства могут удалить записи.</p>
-    <div class="backup-status"><b id="backupLast">${esc(backupStamp())}</b><span>Размер текущих данных: ${fmt(storageEstimate()/1024)} КБ (оценка без учёта служебных накладных расходов браузера).</span></div>
+    <div class="backup-status"><b id="backupLast">${esc(backupStamp())}</b><span>${esc(backupStatusLabel())} Размер текущих данных: ${fmt(storageEstimate()/1024)} КБ (оценка без учёта служебных накладных расходов браузера).</span></div>
     <p class="backup-copy"><b>Рекомендуется:</b> периодически скачивать JSON-файл и хранить его отдельно — например, на защищённом диске. Восстановление заменяет текущие данные, но перед этим приложение создаст копию текущего состояния.</p>
   </div>
   <div class="card reveal" style="margin-top:14px">
@@ -3106,26 +3268,36 @@ function foodMatchScore(query,food){
 function searchRussianFoods(query,limit=60,category="Все"){
   const parts=ruQueryStems(query);if(!parts.length)return[];
   buildRussianFoodSearchIndex();
-  const q=normalizeFoodSearch(query);
-  const postings=parts.map(ruPostingsForPart).sort((a,b)=>a.size-b.size);
-  if(!postings.length||postings[0].size===0)return[];
-  const candidates=[];
-  for(const f of postings[0]){
-    if(category!=="Все"&&f.cat!==category)continue;
-    let matched=true;
-    for(let i=1;i<postings.length;i++)if(!postings[i].has(f)){matched=false;break}
-    if(!matched)continue;
-    const nameParts=f._ruNameParts||[];
-    const nameHits=parts.reduce((n,part)=>n+(nameParts.some(w=>w===part||(part.length>=4&&w.startsWith(part)))?1:0),0);
-    const leadHit=f._ruLead&&f._ruLead.startsWith(parts[0])?1:0;
-    const exact=normalizeFoodSearch(f.name)===q?1:0;
-    const score=Math.min(1,(nameHits/parts.length)*0.72+leadHit*0.12+exact*0.12);
-    candidates.push({food:f,score});
+  const q=normalizeFoodSearch(query),postings=parts.map(ruPostingsForPart),candidates=new Map();
+  postings.forEach(posting=>{
+    for(const food of posting){
+      if(category!=="Все"&&food.cat!==category)continue;
+      let item=candidates.get(food);
+      if(!item){item={food,hits:0};candidates.set(food,item)}
+      item.hits++;
+    }
+  });
+  const minHits=parts.length===1?1:Math.max(1,Math.ceil(parts.length*.5)),ranked=[];
+  for(const {food,hits} of candidates.values()){
+    if(hits<minHits)continue;
+    const nameParts=food._ruNameParts||[];
+    const leadHit=food._ruLead&&food._ruLead.startsWith(parts[0])?1:0;
+    const exact=normalizeFoodSearch(food.name)===q?1:0;
+    const score=Math.min(1,(hits/parts.length)*.72+leadHit*.12+exact*.12+(hits===parts.length?.04:0));
+    ranked.push({food,score});
   }
-  candidates.sort((a,b)=>(b.score-a.score)||((a.food._ruSort||0)-(b.food._ruSort||0))||((b.food._ruPopularity||0)-(a.food._ruPopularity||0))||a.food.name.localeCompare(b.food.name,"ru"));
+  if(!ranked.length&&q.length>=4){
+    for(const food of RU_DB){
+      if(category!=="Все"&&food.cat!==category)continue;
+      const score=foodMatchScore(query,food);
+      if(score>=.68)ranked.push({food,score});
+    }
+  }
+  ranked.sort((a,b)=>(b.score-a.score)||((a.food._ruSort||0)-(b.food._ruSort||0))||((b.food._ruPopularity||0)-(a.food._ruPopularity||0))||a.food.name.localeCompare(b.food.name,"ru"));
   const take=clamp(Math.round(Number(limit)||60),1,100);
-  return candidates.slice(0,take).map(({food,score})=>({...food,_queryScore:score}));
+  return ranked.slice(0,take).map(({food,score})=>({...food,_queryScore:score}));
 }
+
 function localFoodMatches(query){
   const q=normalizeFoodSearch(query);if(!q)return[];
   const all=[...(state.myFoods||[]).map(myToFood),...DB];
@@ -3774,10 +3946,10 @@ scrim:(el,e)=>{if(e.target===el&&!modalStack[modalStack.length-1].opts.locked)cl
 tip:()=>{ui.tipOff++;updateTipCard();fx("tap")},
 "reason-open":()=>openModal("💚 Твоя причина",`<form data-form="reason"><p class="sm mut" style="margin-bottom:10px">Она будет на главном экране. Пиши честно — это твой якорь.</p><textarea class="inp" name="reason" maxlength="200" autofocus>${esc(state.profile.reason)}</textarea><div class="sheet-foot"><button class="btn btn-p" type="submit">💾 Сохранить</button></div></form>`,""),
 habit:el=>{
-  const T=todayStr(),id=el.dataset.id;const log=state.habits.log[T]||[];
+  const T=todayStr(),id=el.dataset.id,wasComplete=habitDayComplete(T),log=state.habits.log[T]||[];
   const i=log.indexOf(id);if(i>=0)log.splice(i,1);else{log.push(id);fx("habit")}
   state.habits.log[T]=log;save();updateHabitCard();
-  if(log.length===state.habits.defs.length&&i<0){burst($("#hero"));toast("🎉","Все привычки дня закрыты! День в серии 🔥")}
+  if(!wasComplete&&habitDayComplete(T)){burst($("#hero"));toast("🎉","Все привычки дня закрыты! День добавлен в серию 🔥")}
 },
 "water-minus":()=>{const T=todayStr();state.water[T]=Math.max(0,(state.water[T]||0)-250);save();updateWaterCard();fx("tap")},
 "water-plus":()=>{const T=todayStr();state.water[T]=(state.water[T]||0)+250;save();updateWaterCard();fx("water");const tg=targets();if(state.water[T]>=tg.water&&state.water[T]-250<tg.water){burst($(".watercard"));toast("💧","Норма воды закрыта!")}},
@@ -3852,7 +4024,8 @@ range:el=>{state.prefs.chartRange=el.dataset.r;save();render()},
 "shop-clear-done":()=>{state.shoppingList=(state.shoppingList||[]).filter(x=>!x.checked);save();replaceModalBody(shoppingListHTML(),{keepScroll:true})},
 "shop-clear":()=>{if(!state.shoppingList?.length)return;state.shoppingList=[];save();replaceModalBody(shoppingListHTML(),{keepScroll:true});toast("🧺","Список очищен")},
 "shop-copy":async()=>{const rows=(state.shoppingList||[]).map(x=>`${x.checked?"✓":"□"} ${x.name} — ${fmt1(num(x.amount))} ${x.unit||"г"}`);const ok=await copyText(rows.join("\n"));toast(ok?"📋":"⚠️",ok?"Список покупок скопирован":"Не удалось скопировать список")},
-"date-prev":()=>{ui.diaryDate=addDays(ui.diaryDate,-1);ui.selected.clear();render()},
+"date-first":()=>{ui.diaryDate=historyStartDate();ui.selected.clear();render()},
+"date-prev":()=>{const min=historyStartDate();if(ui.diaryDate>min){ui.diaryDate=addDays(ui.diaryDate,-1);ui.selected.clear();render()}},
 "date-next":()=>{if(ui.diaryDate<todayStr()){ui.diaryDate=addDays(ui.diaryDate,1);ui.selected.clear();render()}},
 "date-today":()=>{ui.diaryDate=todayStr();ui.selected.clear();render()},
 "filter-chip":el=>{ui.nutrFilter=el.dataset.f;state.prefs.nutrFilter=ui.nutrFilter;save();render()},
@@ -4200,6 +4373,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",e=>{
   const el=e.target.closest("[data-change]");if(!el)return;
   const kind=el.dataset.change;
+  if(kind==="date-jump"){const min=historyStartDate(),value=el.value;if(validStateDate(value)&&value>=min&&value<=todayStr()){ui.diaryDate=value;ui.selected.clear();render()}else{el.value=ui.diaryDate;toast("⚠️","Выбери дату в доступной истории — не позже сегодняшнего дня.")}return}
   if(kind==="nutr-sort"){ui.nutrSort=el.value;state.prefs.nutrSort=el.value;save();renderDiaryPartial();return}
   if(kind==="budget-portions"){ui.budgetPortions=clamp(Math.round(num(el.value)),1,8);const recipe=BUDGET_RECIPES.find(x=>x.id===ui.budgetCurrent);if(!recipe)return;const factor=ui.budgetPortions/(recipe.servings||2);const rows=$("#budgetIngredientRows");if(rows)rows.innerHTML=recipe.ingredients.map(it=>{const f=foodById(it.id);return `<div class="budget-ingredient"><span>${f?.emoji||"🥕"} ${esc(f?.name||it.id)}</span><b>${fmt1(it.grams*factor)} ${recipeIngredientUnit(f)}</b></div>`}).join("");const logButton=$("#modalRoot [data-action='budget-recipe-log']");if(logButton)logButton.textContent=`🍽 Записать ${ui.budgetPortions} ${budgetPortionNoun(ui.budgetPortions)} в дневник`;return}
   if(kind==="shop-check"){const item=(state.shoppingList||[]).find(x=>x.id===el.dataset.id);if(!item)return;item.checked=el.checked;save();replaceModalBody(shoppingListHTML(),{keepScroll:true});return}
