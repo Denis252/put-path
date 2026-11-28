@@ -1190,6 +1190,8 @@ button:active, .btn:active, .iconbtn:active, .sendbtn:active,
 .today-extra>summary::after{content:"＋";float:right;color:var(--ink-faint)}
 .today-extra[open]>summary::after{content:"−"}
 .today-extra-body{display:grid;gap:8px;padding:9px 0 2px}
+/* Keep closed disclosure panels out of layout and hit-testing. */
+details.today-extra:not([open]) > .today-extra-body{display:none}
 .nutrition-extra .progress-extra-body{padding-top:10px}
 .checkin-card{margin-top:14px;padding:14px 16px;background:var(--card);border:1px solid var(--line-soft);border-radius:var(--r-lg);box-shadow:var(--sh-1)}
 .checkin-card .checkin-copy{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -1221,6 +1223,8 @@ button:active, .btn:active, .iconbtn:active, .sendbtn:active,
 .progress-extra>summary::after{content:"＋";margin-left:auto;color:var(--ink-faint);font-size:17px}
 .progress-extra[open]>summary::after{content:"−"}
 .progress-extra-body{display:grid;gap:12px;padding:0 12px 12px}
+/* Keep closed disclosure panels out of layout and hit-testing. */
+details.progress-extra:not([open]) > .progress-extra-body{display:none}
 .world-hero-simple{margin-top:2px}
 .world-hero-simple h1{max-width:700px}
 .world-advanced .future-sim{margin-top:10px}
